@@ -26,6 +26,39 @@ Autonomous AI news intelligence and digest service, built on Next.js. SwiftIQ sc
 - Answered by a LangChain generation chain that cites `article_id` inline and refuses to answer when corpus coverage is too thin, rather than hallucinating.
 - Exposed at `POST /api/rag/query`, and also available as a LangGraph `StateGraph` pipeline (`src/lib/rag/graph.js`) — the basis for an upcoming agentic retry/self-check loop and conversational memory.
 
+## RAG & chat model
+
+SwiftIQ doesn't just summarize articles — it can answer natural-language questions about the whole corpus, with every claim traceable back to a specific article instead of being asserted from the model's own training knowledge.
+
+### Retrieval: why hybrid, not just vector search
+
+A pure embedding search misses exact-match terms (tickers, names, numbers) that don't cluster well in vector space, and pure keyword search misses paraphrases. So every query runs through both, in parallel:
+
+- **Dense retrieval** (`src/lib/rag/retrieve-dense.js`) — the query is embedded with the same `Xenova/all-MiniLM-L6-v2` model used to embed article chunks, then matched by cosine distance (`<=>`) against `article_chunks.embedding`, a `pgvector` column indexed with HNSW for approximate nearest-neighbor search.
+- **Sparse retrieval** (`src/lib/rag/retrieve-sparse.js`) — plain Postgres full-text search (`to_tsvector`/`plainto_tsquery`/`ts_rank`) over the same chunks, catching exact-term matches dense search can blur.
+- **Fusion** (`src/lib/rag/fuse.js`) — the two ranked lists (on incomparable scales: cosine distance vs. `ts_rank`) are merged by **Reciprocal Rank Fusion**: each chunk's score is `Σ 1/(k + rank)` summed over whichever list(s) it appears in, so a chunk both methods rank highly wins regardless of either method's raw score.
+- **Reranking** (`src/lib/rag/rerank.js`) — the top ~25 fused candidates are rescored by a cross-encoder (`Xenova/ms-marco-MiniLM-L-6-v2`), which jointly encodes `(query, chunk)` pairs for a much more accurate — but far more expensive — relevance signal than embedding similarity alone. Only the reranked top 5–8 chunks go to the model.
+
+### Generation: grounded, cited, and allowed to say "I don't know"
+
+The final chunks are handed to a strict LangChain prompt (`src/lib/rag/generate.js`) with three rules: answer only from the given chunks, cite the source `article_id` inline on every claim, and respond with a fixed "not enough recent coverage" message instead of guessing when the retrieved evidence is weak. This is what keeps answers tied to what SwiftIQ actually scraped, rather than the model's general knowledge.
+
+`src/lib/rag/answer.js` wires the full pipeline (retrieve → fuse → rerank → generate) into one callable function, exposed at `POST /api/rag/query`. The same pipeline also exists as a LangGraph `StateGraph` (`src/lib/rag/graph.js`) — currently a linear graph producing identical answers to the plain function, but structured so each stage is an independently addressable node. That's the foundation for the agentic behavior being built next: a `grade` node that checks whether retrieved evidence is actually strong enough, looping back to rewrite the query and retrieve again if not (Corrective RAG), and a `critique` node that self-checks the generated answer's groundedness before returning it — instead of a single retrieve-once, answer-once pass.
+
+### Chat model: which LLM actually answers
+
+Every LLM call in the project — classification, summarization, and RAG generation alike — goes through the same rotation (`src/lib/services/llm-router.js`), not a single hardcoded provider:
+
+1. **Gemini** (`gemini-3.5-flash`) is always tried first, via LangChain's `.withStructuredOutput()` for classification/summarization and a plain chat call for generation.
+2. If that specific call fails with a quota/429 error — and only then, not on arbitrary errors — it retries once with **Groq** (`openai/gpt-oss-120b`), using the exact same prompt and schema, so the two providers are answering an identical question.
+3. For classification/summarization, if both LLM providers are unavailable, the pipeline falls back once more to a deterministic offline method (keyword-matching for classification, extractive sentence-selection for summarization), so ingestion never fully stalls on an outage.
+
+There's no sticky "currently active provider" state — Gemini is retried fresh on every call, since its quota resets daily and it's the stronger model when available.
+
+### What's conversational vs. what's planned
+
+Today, `/api/rag/query` is single-turn: one question in, one cited answer out, no memory between requests. The in-progress roadmap (tracked in `workflow/RAG_4WEEK_TRANSITION_PLAN.md`) adds the agentic grade/critique loop described above, a Postgres-backed LangGraph checkpointer so multi-turn conversations persist across requests, a streaming endpoint (`POST /api/rag/stream`, via the Vercel AI SDK), and a `/dashboard/ask` chat UI — the actual "ask SwiftIQ" conversational experience this retrieval/generation stack is built to support.
+
 ## Tech stack
 
 - **Framework**: Next.js 14 (App Router), React
