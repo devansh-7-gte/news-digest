@@ -1,5 +1,7 @@
 import { prisma } from '@/lib/services/db';
-import { classifyArticle } from '@/lib/services/gemini';
+import { classifyArticleLangChain } from '@/lib/services/gemini-langchain';
+import { classifyArticleGroq } from '@/lib/services/groq-langchain';
+import { withGeminiFallback } from '@/lib/services/llm-router';
 
 const DOMAIN_KEYWORDS = {
   technology: ['ai', 'tech', 'software', 'app', 'google', 'apple', 'microsoft', 'startup', 'cloud', 'cyber', 'data', 'robot', 'chip', 'gpu', 'semiconductor', 'code', 'developer', 'programming', 'openai', 'chatgpt', 'gemini', 'wired', 'techcrunch', 'etf'],
@@ -73,9 +75,13 @@ export async function runClassifierAgent(batchSize = 15) {
 
       let classification;
       try {
-        classification = await classifyArticle(rawArticle.title, contentToClassify, sourceDomain);
-      } catch (geminiError) {
-        console.warn(`[ClassifierAgent] Gemini API unavailable (${geminiError.message}). Using offline fallback classification for "${rawArticle.title}"`);
+        classification = await withGeminiFallback(
+          () => classifyArticleLangChain(rawArticle.title, contentToClassify, sourceDomain),
+          () => classifyArticleGroq(rawArticle.title, contentToClassify, sourceDomain),
+          'classify'
+        );
+      } catch (llmError) {
+        console.warn(`[ClassifierAgent] Gemini and Groq both unavailable (${llmError.message}). Using offline fallback classification for "${rawArticle.title}"`);
         classification = fallbackClassifyText(rawArticle.title, contentToClassify, sourceDomain);
       }
 

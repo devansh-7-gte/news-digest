@@ -1,5 +1,7 @@
 import { prisma } from '@/lib/services/db';
-import { summarizeArticle } from '@/lib/services/gemini';
+import { summarizeArticleLangChain } from '@/lib/services/gemini-langchain';
+import { summarizeArticleGroq } from '@/lib/services/groq-langchain';
+import { withGeminiFallbackTagged } from '@/lib/services/llm-router';
 
 function fallbackSummarizeText(title, content) {
   const text = (content && content.length > 50) ? content.trim() : title;
@@ -56,11 +58,17 @@ export async function runSummarizerAgent(batchSize = 15) {
         : article.title;
 
       let summaryResult;
-      let modelUsed = 'gemini-2.0-flash';
+      let modelUsed;
       try {
-        summaryResult = await summarizeArticle(article.title, contentToSummarize);
-      } catch (geminiError) {
-        console.warn(`[SummarizerAgent] Gemini API unavailable (${geminiError.message}). Using offline extractive summary fallback for "${article.title}"`);
+        const { result, provider } = await withGeminiFallbackTagged(
+          () => summarizeArticleLangChain(article.title, contentToSummarize),
+          () => summarizeArticleGroq(article.title, contentToSummarize),
+          'summarize'
+        );
+        summaryResult = result;
+        modelUsed = provider === 'groq' ? 'groq-gpt-oss-120b' : 'gemini-3.5-flash';
+      } catch (llmError) {
+        console.warn(`[SummarizerAgent] Gemini and Groq both unavailable (${llmError.message}). Using offline extractive summary fallback for "${article.title}"`);
         summaryResult = fallbackSummarizeText(article.title, contentToSummarize);
         modelUsed = 'extractive-fallback';
       }

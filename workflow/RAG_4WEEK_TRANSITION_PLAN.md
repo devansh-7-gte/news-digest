@@ -1,10 +1,12 @@
-# 🗓️ RAG Layer — 4-Week Practical Transition Plan
+# 🗓️ RAG Layer — 5-Week Practical Transition Plan
 
 > **Companion to**: `RAG_ARCHITECTURE_AND_MIGRATION.md`
-> **Goal**: Turn the 8-phase migration plan into something buildable in 4 weeks, where each week teaches and ships exactly one new piece of technology against the real SwiftIQ schema — not a toy demo.
+> **Goal**: Turn the 8-phase migration plan into something buildable in weeks, where each week teaches and ships exactly one new piece of technology against the real SwiftIQ schema — not a toy demo.
 > **Ground rule**: nothing in this plan touches Scraper/Classifier/Summarizer output correctness. It's all additive until Week 3, Day 16.
 
-**Mapping to the original 8 phases**: Week 1 = Phase 1. Week 2 = Phase 2. Week 3 = Phase 3 + first half of Phase 4. Week 4 = rest of Phase 4 + Phase 5. Phases 6–8 (story threading, full LangGraph ingestion rewrite, scale hardening) are intentionally **not** in this 4 weeks — see "After Week 4" at the bottom. This matches the source doc's own advice: 1→2→3→4 first because that's what makes a demoable assistant.
+**Mapping to the original 8 phases**: Week 1 = Phase 1. Week 2 = Phase 2. Week 3 = Phase 3 + first half of Phase 4. Week 4 = rest of Phase 4 + Phase 5. Phases 6–8 (story threading, full LangGraph ingestion rewrite, scale hardening) are intentionally **not** in these 5 weeks — see "After Week 5" at the bottom. This matches the source doc's own advice: 1→2→3→4 first because that's what makes a demoable assistant.
+
+**Week 5 is new and sits outside the RAG migration itself**: it's a dedicated frontend pass — taking the existing MacroGlide Cyber-Dark UI (landing page, dashboard, subscriptions, history, preferences, plus the new `/dashboard/ask` and `/dashboard/threads` from Weeks 4/6+) and bringing it to an industry-grade, deploy-ready standard. It's placed after Week 4 so there's a working "Ask SwiftIQ" feature to actually design *for*, not a hypothetical one.
 
 ---
 
@@ -76,12 +78,32 @@
 
 ---
 
-## After Week 4 (not in this plan — sequence for later)
+## Week 5 — Frontend: Industry-Grade Design System + Deploy Readiness
 
-The source doc's Phases 6–8 are deliberately excluded from these 4 weeks because each is its own tech focus and would dilute the month:
+**Single tech focus**: `shadcn/ui` (Radix UI primitives + Tailwind) layered on top of the *existing* MacroGlide Cyber-Dark palette and stack (Next.js 14, Tailwind, Lucide, Framer Motion, TanStack Query, Zustand) — not a replacement framework, not a redesign of the brand, just the accessible, composable component layer a production SaaS actually ships with. This week is deliberately scheduled **after** Week 4 so there's a real "Ask SwiftIQ" chat feature to design for, not a hypothetical one.
 
-- **Story Threading** (Phase 6) — new tech: similarity-based clustering logic + `StoryThread`/`ThreadArticle` tables + `/dashboard/threads` timeline UI. Natural "Week 5."
-- **Ingestion Graph Migration** (Phase 7) — rebuild the existing Scrape→...→Dispatch cron chain as a single LangGraph `StateGraph` with checkpointed retries. Do this *last* and only once Weeks 1–4 are stable — it's the most disruptive change since it touches orchestration of code that already works.
+**Ground rule**: no backend/agent/retrieval logic changes this week — this is presentation-layer only. Every page keeps the exact data it already fetches; only how it's rendered changes.
+
+| Day | Task | Deliverable |
+|---|---|---|
+| 29 | Audit every existing route (`/`, `/login`, `/register`, `/dashboard`, `/subscriptions`, `/preferences`, `/history`, `/sources`) and screenshot current state. Extract the Cyber-Dark palette (`#000000`, `#09090B`, `#C3FF2E`, `#3B0764`, sentiment badge colors) into formal Tailwind CSS-variable tokens instead of hardcoded hex classes. Install and configure `shadcn/ui` (`npx shadcn@latest init`) pointed at those tokens so generated components inherit the existing brand, not a generic default theme. | A documented before/after baseline + a working token-based theme config; one test component (e.g. `Button`) proves shadcn renders in Cyber-Dark, not shadcn's default light/slate theme. |
+| 30 | Rebuild the **landing page** on shadcn primitives (`Button`, `Card`, `Badge`, `Separator`) + existing Framer Motion for the hero/CTA/pricing sections. Add proper SEO meta tags, Open Graph image, and `<title>`/`<meta description>` per route. | Landing page visually consistent, passes a basic Lighthouse SEO check. |
+| 31 | Rebuild the **dashboard shell**: nav/sidebar, stat widgets, article cards, sentiment badges — on shadcn components. Add real **empty, loading, and error states** (`Skeleton`, `Toast`/`Sonner`) everywhere data is fetched via TanStack Query — a production app never just shows a blank screen while loading. | Dashboard has no more "flash of nothing" while data loads, and a simulated API failure shows a real error state instead of a crash. |
+| 32 | Rebuild **auth + forms**: login/register, subscriptions, preferences — using shadcn `Form` wired to the project's existing Zod schemas (no new validation logic, just better-presented existing validation). Keyboard-navigable, visible focus states, inline error messages instead of alert()-style feedback. | Every form is fully keyboard-operable and shows field-level validation errors inline. |
+| 33 | Apply the same design system to the **RAG-specific UI** built in Week 4 (`/dashboard/ask` — chat bubbles, streaming cursor, citation chips linking back to articles) and, if built by then, `/dashboard/threads`. These are the newest pages in the app and the easiest to accidentally leave looking like a prototype. | `/dashboard/ask` looks like it belongs to the same product as the landing page, not a separate demo. |
+| 34 | **Responsiveness + accessibility pass**: every page checked at mobile/tablet/desktop breakpoints; run a Lighthouse accessibility audit and an automated contrast check against the dark palette (neon-on-black combinations are easy to get wrong on contrast ratio). Fix flagged issues. | Lighthouse Accessibility score in the 90s; no horizontal scroll or broken layout at 375px width. |
+| 35 | **Deployment readiness**: clean production build (`next build`) with zero errors/warnings, full `.env` checklist cross-checked against `vercel env`, custom `404`/`500` pages (not the Next.js default), favicon, final Lighthouse Performance pass (image optimization, font loading), then an actual `vercel --prod` deploy (or equivalent) and a full manual smoke test of every user flow against the live deployed URL. | The app is live at a real URL, every flow (signup → subscribe → view dashboard → ask SwiftIQ → receive digest) works against production, not just `localhost`. |
+
+**Week 5 exit criteria**: the entire app — old pages and new RAG features alike — shares one consistent, accessible, production-grade design system, builds cleanly, and is actually deployed and smoke-tested at a live URL, not just "done locally."
+
+---
+
+## After Week 5 (not in this plan — sequence for later)
+
+The source doc's Phases 6–8 are deliberately excluded from these 5 weeks because each is its own tech focus and would dilute things further:
+
+- **Story Threading** (Phase 6) — new tech: similarity-based clustering logic + `StoryThread`/`ThreadArticle` tables + `/dashboard/threads` timeline UI. Natural "Week 6" (and worth folding into Week 5's design pass if it ships before Day 33).
+- **Ingestion Graph Migration** (Phase 7) — rebuild the existing Scrape→...→Dispatch cron chain as a single LangGraph `StateGraph` with checkpointed retries. Do this *last* and only once Weeks 1–5 are stable — it's the most disruptive change since it touches orchestration of code that already works.
 - **Scale Hardening** (Phase 8) — time-partitioned `article_chunks`, `ef_search`/`ef_construction` tuning, Redis caching (RAG doc §5), LangSmith tracing. This is also where it converges with the *already-planned* Phase 5 in `sprint-roadmap.md` (Docker/BullMQ/CI-CD/Prometheus) — worth doing both together since they're both "operate this at scale" work.
 
 ## Weekly tech-isolation summary
@@ -92,3 +114,4 @@ The source doc's Phases 6–8 are deliberately excluded from these 4 weeks becau
 | 2 | HNSW indexing, Postgres full-text search, RRF | LangChain, LangGraph |
 | 3 | LangChain (LCEL, structured output, chains) | LangGraph, streaming, UI |
 | 4 | LangGraph (`StateGraph`, cycles, checkpointer), Vercel AI SDK streaming | New retrieval/generation logic — reuses Week 2–3 as-is |
+| 5 | `shadcn/ui` (Radix primitives + design tokens), Lighthouse/accessibility auditing, production deploy | Backend/agent/retrieval logic — reuses Weeks 1–4 as-is, presentation-only |

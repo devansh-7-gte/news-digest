@@ -3,7 +3,9 @@ import { GoogleGenerativeAI } from '@google/generative-ai';
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
 
 // Model fallback chain — tries in order, falls back on quota/rate limit errors
-const MODEL_CHAIN = ['gemini-2.0-flash', 'gemini-2.0-flash-lite'];
+// gemini-2.0-flash and gemini-2.0-flash-lite are decommissioned (404 as of
+// Day 15's testing); gemini-3.5-flash confirmed working on this account.
+const MODEL_CHAIN = ['gemini-3.5-flash'];
 
 async function generateWithFallback(prompt) {
   let lastError;
